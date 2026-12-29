@@ -78,6 +78,7 @@ export function loadConfig(env = process.env) {
     maxImageBytes: parsePositiveInt(env.MAX_IMAGE_BYTES, 10 * 1024 * 1024),
     enableVoiceRecognition: env.ENABLE_VOICE_RECOGNITION !== "0",
     enableImageRecognition: env.ENABLE_IMAGE_RECOGNITION !== "0",
+    openaiTimeoutMs: parsePositiveInt(env.OPENAI_TIMEOUT_MS, 45000),
     logLevel: (env.LOG_LEVEL || "info").trim()
   };
 }

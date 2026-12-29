@@ -41,7 +41,11 @@ function buildLanguageDescriptions(codes) {
 export class GptClient {
   constructor(config) {
     this.config = config;
-    const opts = { apiKey: config.openaiApiKey || "MISSING_KEY" };
+    const opts = {
+      apiKey: config.openaiApiKey || "MISSING_KEY",
+      timeout: config.openaiTimeoutMs || 45000,
+      maxRetries: 1
+    };
     if (config.openaiBaseUrl) {
       opts.baseURL = config.openaiBaseUrl;
     }

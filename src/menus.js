@@ -1,3 +1,4 @@
+import { getInteractiveResponse } from "baileys";
 import {
   LANGUAGE_PRESETS,
   SUPPORTED_LANGUAGES,
@@ -175,6 +176,14 @@ export function formatTextMenu(menu) {
  */
 export function extractInteractiveAction(message) {
   if (!message) return null;
+
+  try {
+    const parsed = getInteractiveResponse(message);
+    if (parsed?.id) return String(parsed.id);
+    if (parsed?.params?.id) return String(parsed.params.id);
+  } catch {
+    // fallback to manual extraction below
+  }
 
   if (message.buttonsResponseMessage?.selectedButtonId) {
     return message.buttonsResponseMessage.selectedButtonId;

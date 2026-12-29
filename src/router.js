@@ -1,3 +1,4 @@
+import { normalizeMessageContent } from "baileys";
 import { normalizePhoneOrId } from "./config.js";
 import {
   SUPPORTED_LANGUAGES,
@@ -25,6 +26,14 @@ const ROLE_LABELS = {
 
 export function unwrapMessageContent(rawMsg) {
   let msg = rawMsg;
+  if (msg) {
+    try {
+      const normalized = normalizeMessageContent(msg);
+      if (normalized) msg = normalized;
+    } catch {
+      // fall back to manual unwrap
+    }
+  }
   for (let i = 0; i < 5 && msg; i++) {
     if (msg.ephemeralMessage?.message) {
       msg = msg.ephemeralMessage.message;
@@ -136,17 +145,87 @@ export class BotRouter {
    * Handle an incoming WhatsApp message envelope.
    * transport: { botIdentifiers: string[], sendText(jid, text, quoted?), sendMenu(jid, senderId, menu, quoted?), downloadMedia(envelope) }
    */
+  _logIntake(envelope, outcome, extra = {}) {
+    const remoteJid = envelope?.key?.remoteJid || "";
+    const chatType = remoteJid === "status@broadcast"
+      ? "status"
+      : remoteJid.endsWith("@g.us")
+        ? "group"
+        : "private";
+    this.logger?.info?.(
+      {
+        msgId: envelope?.key?.id || "",
+        chatType,
+        fromMe: Boolean(envelope?.key?.fromMe),
+        handled: Boolean(outcome?.handled),
+        mode: outcome?.mode || null,
+        reason: outcome?.reason || null,
+        ...extra
+      },
+      "Incoming message processed"
+    );
+  }
+
+  async _resolveLidJid(jid, transport) {
+    if (!jid || !String(jid).endsWith("@lid") || typeof transport?.resolveLidToPhone !== "function") {
+      return jid;
+    }
+    try {
+      const pn = await transport.resolveLidToPhone(jid);
+      return pn || jid;
+    } catch {
+      return jid;
+    }
+  }
+
   async handleEnvelope(envelope, transport) {
-    if (!envelope?.message || !envelope?.key?.remoteJid) return { handled: false, reason: "empty" };
-    if (envelope.key.remoteJid === "status@broadcast") return { handled: false, reason: "status" };
-    if (envelope.key.fromMe) return { handled: false, reason: "fromMe" };
+    if (!envelope?.message || !envelope?.key?.remoteJid) {
+      const res = { handled: false, reason: "empty" };
+      this._logIntake(envelope, res);
+      return res;
+    }
+    if (envelope.key.remoteJid === "status@broadcast") {
+      return { handled: false, reason: "status" };
+    }
     if (envelope.key.id && this.sentMessageIds.has(envelope.key.id)) {
-      return { handled: false, reason: "bot_sent_loop_guard" };
+      const res = { handled: false, reason: "bot_sent_loop_guard" };
+      this._logIntake(envelope, res);
+      return res;
     }
 
     const ctx = extractIncomingContext(envelope, transport.botIdentifiers || []);
-    if (!ctx.senderId) return { handled: false, reason: "no_sender" };
 
+    // Resolve @lid sender / quotedParticipant to phone number via Baileys lidMapping when *Alt is absent
+    if (ctx.senderJid && ctx.senderJid.endsWith("@lid")) {
+      const resolved = await this._resolveLidJid(ctx.senderJid, transport);
+      if (resolved && resolved !== ctx.senderJid) {
+        ctx.senderJid = resolved;
+        ctx.senderId = normalizePhoneOrId(resolved);
+      }
+    }
+    if (ctx.quotedParticipant && ctx.quotedParticipant.endsWith("@lid")) {
+      ctx.quotedParticipant = await this._resolveLidJid(ctx.quotedParticipant, transport);
+    }
+
+    // Handle fromMe: always skip except explicit slash commands sent in the bot's own self-chat
+    if (ctx.fromMe) {
+      const botIdSet = new Set((transport.botIdentifiers || []).map(normalizePhoneOrId).filter(Boolean));
+      const isSelfChat = !ctx.isGroup && botIdSet.has(normalizePhoneOrId(ctx.chatJid));
+      const isExplicitSlashCmd = /^\/[a-z]/i.test(ctx.text || "");
+      if (!isSelfChat || !isExplicitSlashCmd) {
+        const res = { handled: false, reason: "fromMe" };
+        this._logIntake(envelope, res);
+        return res;
+      }
+    }
+
+    if (!ctx.senderId) {
+      const res = { handled: false, reason: "no_sender" };
+      this._logIntake(envelope, res);
+      return res;
+    }
+
+    let res;
     // 1. Check interactive button action or active numeric menu reply
     const actionId =
       ctx.interactiveAction ||
@@ -154,27 +233,37 @@ export class BotRouter {
 
     if (actionId) {
       await this.handleAction(actionId, ctx, envelope, transport);
-      return { handled: true, mode: "action", actionId };
+      res = { handled: true, mode: "action", actionId };
+      this._logIntake(envelope, res);
+      return res;
     }
 
     // 2. Check slash / keyword commands (never consume stranger GPT quota)
     const cmdHandled = await this._tryHandleCommand(ctx, envelope, transport);
     if (cmdHandled) {
-      return { handled: true, mode: "command" };
+      res = { handled: true, mode: "command" };
+      this._logIntake(envelope, res);
+      return res;
     }
 
     // 3. Private chat -> GPT mode (text / voice / image) with stranger quota enforcement
     if (!ctx.isGroup) {
-      return await this._handlePrivateGpt(ctx, envelope, transport);
+      res = await this._handlePrivateGpt(ctx, envelope, transport);
+      this._logIntake(envelope, res);
+      return res;
     }
 
     // 4. Group chat @bot -> GPT mode (text / voice / image)
     if (ctx.isMentioningBot) {
-      return await this._handleGroupGpt(ctx, envelope, transport);
+      res = await this._handleGroupGpt(ctx, envelope, transport);
+      this._logIntake(envelope, res);
+      return res;
     }
 
     // 5. Group chat regular message -> bidirectional auto-translation (fixed model)
-    return await this._handleGroupAutoTranslate(ctx, envelope, transport);
+    res = await this._handleGroupAutoTranslate(ctx, envelope, transport);
+    this._logIntake(envelope, res);
+    return res;
   }
 
   /**
