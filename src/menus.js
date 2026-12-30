@@ -65,7 +65,12 @@ export class MenuStateStore {
   }
 }
 
-export function buildMainMenu({ isGroup, isAdmin }) {
+function voiceToggleLabel(settings, noun) {
+  if (!settings) return `🔊 开关${noun}`;
+  return settings.voiceEnabled === false ? `🔇 ${noun}：已关闭` : `🔊 ${noun}：已开启`;
+}
+
+export function buildMainMenu({ isGroup, isAdmin, settings = null }) {
   const items = [
     { id: "menu:model", label: "🤖 选择私聊 GPT 模型" },
     { id: "menu:status", label: "📊 我的状态与额度" }
@@ -73,7 +78,7 @@ export function buildMainMenu({ isGroup, isAdmin }) {
   if (isGroup && isAdmin) {
     items.push({ id: "menu:lang", label: "🌐 群翻译语言设置" });
     items.push({ id: "tr:toggle", label: "🔄 开关群自动翻译" });
-    items.push({ id: "voice:toggle", label: "🔊 开关翻译语音朗读" });
+    items.push({ id: "voice:toggle", label: voiceToggleLabel(settings, "翻译语音朗读") });
   }
   if (isAdmin) {
     items.push({ id: "menu:admin", label: "🛡️ 管理员面板" });
@@ -82,7 +87,9 @@ export function buildMainMenu({ isGroup, isAdmin }) {
 
   return {
     title: "📌 功能菜单",
-    body: "点击下方按钮或直接回复对应数字编号：",
+    body: isGroup && isAdmin && settings
+      ? `本群翻译语音朗读：${settings.voiceEnabled === false ? "🔇 已关闭" : "🔊 已开启"}\n点击下方按钮或直接回复对应数字编号：`
+      : "点击下方按钮或直接回复对应数字编号：",
     footer: "支持指令：/menu /model /lang /tr /voice /admin /status /clear",
     items
   };
@@ -138,7 +145,7 @@ export function buildLanguageMenu({ settings }) {
   };
 }
 
-export function buildAdminMenu({ isOwner, isGroup }) {
+export function buildAdminMenu({ isOwner, isGroup, settings = null }) {
   const items = [
     { id: "admin:users", label: "👥 查看管理员与授权列表" },
     { id: "admin:help_auth", label: "✅ 如何授权/取消授权用户" }
@@ -149,11 +156,13 @@ export function buildAdminMenu({ isOwner, isGroup }) {
   if (isGroup) {
     items.push({ id: "menu:lang", label: "🌐 设置本群翻译语言" });
     items.push({ id: "tr:toggle", label: "🔄 开关本群自动翻译" });
-    items.push({ id: "voice:toggle", label: "🔊 开关本群翻译语音朗读" });
+    items.push({ id: "voice:toggle", label: voiceToggleLabel(settings, "本群翻译语音朗读") });
   }
   return {
     title: "🛡️ 管理员面板",
-    body: "请选择管理操作（或直接使用下方命令）：",
+    body: isGroup && settings
+      ? `本群翻译语音朗读：${settings.voiceEnabled === false ? "🔇 已关闭" : "🔊 已开启"}\n请选择管理操作（或直接使用下方命令）：`
+      : "请选择管理操作（或直接使用下方命令）：",
     footer: "/auth <手机号> | /unauth <手机号> | /addadmin <手机号> | /deladmin <手机号> | /users",
     items
   };

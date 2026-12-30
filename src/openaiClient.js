@@ -61,6 +61,13 @@ export class GptClient {
     return await this.tts.synthesize({ text, lang });
   }
 
+  /**
+   * TTS for several translated texts, merged into one voice note. Returns null if all failed.
+   */
+  async synthesizeMergedSpeech(items) {
+    return await this.tts.synthesizeMerged(items);
+  }
+
   _ensureKey() {
     if (!this.config.openaiApiKey) {
       throw new Error("未配置 OPENAI_API_KEY / AI_API_KEY，请检查服务器 .env 文件。");

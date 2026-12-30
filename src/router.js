@@ -291,7 +291,7 @@ export class BotRouter {
     const isOwner = this.db.isOwner(ctx.senderId);
 
     if (actionId === "menu:main") {
-      const menu = buildMainMenu({ isGroup: ctx.isGroup, isAdmin });
+      const menu = buildMainMenu({ isGroup: ctx.isGroup, isAdmin, settings: this._groupMenuSettings(ctx) });
       await transport.sendMenu(ctx.chatJid, ctx.senderId, menu, envelope);
       return;
     }
@@ -418,7 +418,7 @@ export class BotRouter {
         await transport.sendText(ctx.chatJid, "⛔ 仅管理员或创始人可使用管理面板。", envelope);
         return;
       }
-      await transport.sendMenu(ctx.chatJid, ctx.senderId, buildAdminMenu({ isOwner, isGroup: ctx.isGroup }), envelope);
+      await transport.sendMenu(ctx.chatJid, ctx.senderId, buildAdminMenu({ isOwner, isGroup: ctx.isGroup, settings: this._groupMenuSettings(ctx) }), envelope);
       return;
     }
 
@@ -486,7 +486,7 @@ export class BotRouter {
 
     // Main menu / help
     if (/^(\/menu|\/start|\/help|菜单|帮助)$/i.test(raw)) {
-      const menu = buildMainMenu({ isGroup: ctx.isGroup, isAdmin });
+      const menu = buildMainMenu({ isGroup: ctx.isGroup, isAdmin, settings: this._groupMenuSettings(ctx) });
       await transport.sendMenu(ctx.chatJid, ctx.senderId, menu, envelope);
       return true;
     }
@@ -630,7 +630,7 @@ export class BotRouter {
         await transport.sendText(ctx.chatJid, "⛔ 仅管理员或创始人可打开管理面板。", envelope);
         return true;
       }
-      await transport.sendMenu(ctx.chatJid, ctx.senderId, buildAdminMenu({ isOwner, isGroup: ctx.isGroup }), envelope);
+      await transport.sendMenu(ctx.chatJid, ctx.senderId, buildAdminMenu({ isOwner, isGroup: ctx.isGroup, settings: this._groupMenuSettings(ctx) }), envelope);
       return true;
     }
 
@@ -865,7 +865,7 @@ export class BotRouter {
       imageBuffer = buf;
       imageMimeType = ctx.imageMessage.mimetype || "image/jpeg";
     } else if (!promptText) {
-      const menu = buildMainMenu({ isGroup: true, isAdmin: this.db.isAdmin(ctx.senderId) });
+      const menu = buildMainMenu({ isGroup: true, isAdmin: this.db.isAdmin(ctx.senderId), settings: this._groupMenuSettings(ctx) });
       await transport.sendMenu(ctx.chatJid, ctx.senderId, menu, envelope);
       return { handled: true, mode: "group_mention_menu" };
     }
@@ -922,8 +922,8 @@ export class BotRouter {
         translations: tr.translations,
         headerPrefix: `🎙️ 语音识别：${stt.text}`
       });
-      await transport.sendText(ctx.chatJid, out, envelope);
-      await this._sendTranslationVoices(ctx, envelope, transport, tr.translations, settings);
+      const sentText = await transport.sendText(ctx.chatJid, out, envelope);
+      await this._sendTranslationVoices(ctx, sentText, transport, tr.translations, settings);
       return { handled: true, mode: "group_voice_translate" };
     }
 
@@ -948,8 +948,8 @@ export class BotRouter {
         translations: res.translations,
         headerPrefix: `🖼️ 图片识别：${res.recognizedText}`
       });
-      await transport.sendText(ctx.chatJid, out, envelope);
-      await this._sendTranslationVoices(ctx, envelope, transport, res.translations, settings);
+      const sentText = await transport.sendText(ctx.chatJid, out, envelope);
+      await this._sendTranslationVoices(ctx, sentText, transport, res.translations, settings);
       return { handled: true, mode: "group_image_translate" };
     }
 
@@ -971,41 +971,55 @@ export class BotRouter {
       detectedName: tr.detectedName,
       translations: tr.translations
     });
-    await transport.sendText(ctx.chatJid, out, envelope);
-    await this._sendTranslationVoices(ctx, envelope, transport, tr.translations, settings);
+    const sentText = await transport.sendText(ctx.chatJid, out, envelope);
+    await this._sendTranslationVoices(ctx, sentText, transport, tr.translations, settings);
     return { handled: true, mode: "group_text_translate" };
+  }
+
+  _groupMenuSettings(ctx) {
+    if (!ctx?.isGroup || !ctx.chatJid) return null;
+    try {
+      return this.db.getGroupSettings(ctx.chatJid);
+    } catch {
+      return null;
+    }
   }
 
   _voiceToggleMessage(settings) {
     return settings.voiceEnabled
-      ? "🔊 本群翻译语音朗读已开启：翻译文字发出后，会再用女声语音读出每种译文。"
+      ? "🔊 本群翻译语音朗读已开启：翻译文字发出后，会紧接着发一条女声语音，按顺序读出全部译文。"
       : "🔇 本群翻译语音朗读已关闭，仍会发送翻译文字。";
   }
 
   /**
-   * After the text translation reply, send one voice note per target language quoting the original message.
+   * After the text translation reply, send ONE voice note containing every translated language
+   * (same order as the text, ~0.4s silence between), quoting the bot's own translation text message.
    * TTS failures are logged and never affect the text translation.
    */
-  async _sendTranslationVoices(ctx, envelope, transport, translations, settings) {
+  async _sendTranslationVoices(ctx, translationMsg, transport, translations, settings) {
     if (this.config.ttsEnabled === false) return;
     if (settings && settings.voiceEnabled === false) return;
-    if (!this.ai || typeof this.ai.synthesizeSpeech !== "function") return;
     if (typeof transport.sendAudio !== "function") return;
-    const entries = Object.entries(translations || {}).filter(([, t]) => t && String(t).trim());
-    for (const [lang, text] of entries) {
-      try {
-        const audio = await this.ai.synthesizeSpeech({ text: String(text), lang });
-        if (!audio || !audio.buffer || !audio.buffer.length) {
-          this.logger?.warn?.({ lang }, "TTS skipped: no audio returned");
-          continue;
-        }
-        await transport.sendAudio(ctx.chatJid, audio, envelope);
-      } catch (err) {
-        this.logger?.warn?.(
-          { lang, err: String(err?.message || err), status: err?.status },
-          "TTS voice note failed; text translation was already sent"
-        );
+    const canMerge = this.ai && typeof this.ai.synthesizeMergedSpeech === "function";
+    if (!canMerge) return;
+    const items = Object.entries(translations || {})
+      .filter(([, t]) => t && String(t).trim())
+      .map(([lang, t]) => ({ lang, text: String(t) }));
+    if (!items.length) return;
+    try {
+      const audio = await this.ai.synthesizeMergedSpeech(items);
+      if (!audio || !audio.buffer || !audio.buffer.length) {
+        this.logger?.warn?.({ langs: items.map((i) => i.lang) }, "TTS produced no audio; no voice note sent");
+        return;
       }
+      // Quote the bot's translation text so the voice note sits right under it; fall back to no quote.
+      const quoted = translationMsg && translationMsg.key ? translationMsg : undefined;
+      await transport.sendAudio(ctx.chatJid, audio, quoted);
+    } catch (err) {
+      this.logger?.warn?.(
+        { err: String(err?.message || err), status: err?.status },
+        "TTS voice note failed; text translation was already sent"
+      );
     }
   }
 
