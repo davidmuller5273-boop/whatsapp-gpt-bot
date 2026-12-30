@@ -277,9 +277,9 @@ export class GptClient {
       model: selectedModel,
       messages
     };
-    if (maxCompletionTokens && maxCompletionTokens > 0) {
-      params.max_completion_tokens = Math.max(64, Math.floor(maxCompletionTokens));
-    }
+    const cap = this.config.chatMaxTokens || 2000;
+    const limit = maxCompletionTokens && maxCompletionTokens > 0 ? Math.min(cap, maxCompletionTokens) : cap;
+    params.max_completion_tokens = Math.max(64, Math.floor(limit));
 
     const resp = await this._createCompletion(params);
     const reply = (resp.choices?.[0]?.message?.content || "").trim() || "（模型未返回内容）";

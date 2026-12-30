@@ -79,6 +79,8 @@ export function loadConfig(env = process.env) {
     enableVoiceRecognition: env.ENABLE_VOICE_RECOGNITION !== "0",
     enableImageRecognition: env.ENABLE_IMAGE_RECOGNITION !== "0",
     openaiTimeoutMs: parsePositiveInt(env.OPENAI_TIMEOUT_MS, 45000),
+    // Cap reply length so relays like OpenRouter do not reserve credits for the model max output
+    chatMaxTokens: parsePositiveInt(env.CHAT_MAX_TOKENS, 2000),
     logLevel: (env.LOG_LEVEL || "info").trim()
   };
 }
