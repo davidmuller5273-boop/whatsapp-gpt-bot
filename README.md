@@ -45,6 +45,7 @@
 - `/model` 或 `模型`：切换私聊/@GPT 模型（默认 `gpt-5.5`）
 - `/lang` 或 `语言`：设置本群翻译语言（群内管理员）
 - `/tr on` / `/tr off`：开启/关闭本群自动翻译（群内管理员）
+- `/voice on` / `/voice off`：开启/关闭本群翻译语音朗读（群内管理员，默认开启）。翻译文字发出后，机器人会按每种译文各发一条女声语音，并引用原消息。语音模型默认 `x-ai/grok-voice-tts-1.0`、音色 `eve`，可用 `.env` 的 `TTS_ENABLED` / `TTS_MODEL` / `TTS_VOICE` / `TTS_VOICE_MAP` 调整；需要 `ffmpeg` 转成 WhatsApp 语音条格式。
 - `/admin` 或 `管理`：打开管理员面板
 - `/auth <手机号>` / `/unauth <手机号>`：授权 / 取消授权（支持回复消息或 @某人）
 - `/addadmin <手机号>` / `/deladmin <手机号>`：添加 / 移除管理员（仅创始人）

@@ -402,6 +402,17 @@ export class BotRouter {
       return;
     }
 
+    if (actionId === "voice:toggle") {
+      if (!ctx.isGroup || !isAdmin) {
+        await transport.sendText(ctx.chatJid, "⛔ 仅群内管理员可以开关翻译语音朗读。", envelope);
+        return;
+      }
+      const cur = this.db.getGroupSettings(ctx.chatJid);
+      const updated = this.db.setGroupVoiceEnabled(ctx.chatJid, !cur.voiceEnabled);
+      await transport.sendText(ctx.chatJid, this._voiceToggleMessage(updated), envelope);
+      return;
+    }
+
     if (actionId === "menu:admin") {
       if (!isAdmin) {
         await transport.sendText(ctx.chatJid, "⛔ 仅管理员或创始人可使用管理面板。", envelope);
@@ -592,6 +603,24 @@ export class BotRouter {
           : "⏸️ 本群自动翻译已关闭。",
         envelope
       );
+      return true;
+    }
+
+    // Group translation voice (TTS) toggle
+    if (/^\/voice(\s+(on|off|toggle))?$/i.test(lower)) {
+      if (!ctx.isGroup) {
+        await transport.sendText(ctx.chatJid, "请在群聊中使用 /voice on 或 /voice off。", envelope);
+        return true;
+      }
+      if (!isAdmin) {
+        await transport.sendText(ctx.chatJid, "⛔ 仅管理员或创始人可以开关群翻译语音朗读。", envelope);
+        return true;
+      }
+      const arg = lower.replace(/^\/voice\s*/, "").trim();
+      const cur = this.db.getGroupSettings(ctx.chatJid);
+      const next = arg === "on" ? true : arg === "off" ? false : !cur.voiceEnabled;
+      const updated = this.db.setGroupVoiceEnabled(ctx.chatJid, next);
+      await transport.sendText(ctx.chatJid, this._voiceToggleMessage(updated), envelope);
       return true;
     }
 
@@ -894,6 +923,7 @@ export class BotRouter {
         headerPrefix: `🎙️ 语音识别：${stt.text}`
       });
       await transport.sendText(ctx.chatJid, out, envelope);
+      await this._sendTranslationVoices(ctx, envelope, transport, tr.translations, settings);
       return { handled: true, mode: "group_voice_translate" };
     }
 
@@ -919,6 +949,7 @@ export class BotRouter {
         headerPrefix: `🖼️ 图片识别：${res.recognizedText}`
       });
       await transport.sendText(ctx.chatJid, out, envelope);
+      await this._sendTranslationVoices(ctx, envelope, transport, res.translations, settings);
       return { handled: true, mode: "group_image_translate" };
     }
 
@@ -941,7 +972,41 @@ export class BotRouter {
       translations: tr.translations
     });
     await transport.sendText(ctx.chatJid, out, envelope);
+    await this._sendTranslationVoices(ctx, envelope, transport, tr.translations, settings);
     return { handled: true, mode: "group_text_translate" };
+  }
+
+  _voiceToggleMessage(settings) {
+    return settings.voiceEnabled
+      ? "🔊 本群翻译语音朗读已开启：翻译文字发出后，会再用女声语音读出每种译文。"
+      : "🔇 本群翻译语音朗读已关闭，仍会发送翻译文字。";
+  }
+
+  /**
+   * After the text translation reply, send one voice note per target language quoting the original message.
+   * TTS failures are logged and never affect the text translation.
+   */
+  async _sendTranslationVoices(ctx, envelope, transport, translations, settings) {
+    if (this.config.ttsEnabled === false) return;
+    if (settings && settings.voiceEnabled === false) return;
+    if (!this.ai || typeof this.ai.synthesizeSpeech !== "function") return;
+    if (typeof transport.sendAudio !== "function") return;
+    const entries = Object.entries(translations || {}).filter(([, t]) => t && String(t).trim());
+    for (const [lang, text] of entries) {
+      try {
+        const audio = await this.ai.synthesizeSpeech({ text: String(text), lang });
+        if (!audio || !audio.buffer || !audio.buffer.length) {
+          this.logger?.warn?.({ lang }, "TTS skipped: no audio returned");
+          continue;
+        }
+        await transport.sendAudio(ctx.chatJid, audio, envelope);
+      } catch (err) {
+        this.logger?.warn?.(
+          { lang, err: String(err?.message || err), status: err?.status },
+          "TTS voice note failed; text translation was already sent"
+        );
+      }
+    }
   }
 
   _formatStatusMessage(userId) {

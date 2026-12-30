@@ -1,5 +1,11 @@
 import path from "node:path";
 import dotenv from "dotenv";
+import {
+  DEFAULT_TTS_MODEL,
+  DEFAULT_TTS_VOICE,
+  parseBoolFlag,
+  parseLanguageMap
+} from "./tts.js";
 
 dotenv.config();
 
@@ -81,6 +87,15 @@ export function loadConfig(env = process.env) {
     openaiTimeoutMs: parsePositiveInt(env.OPENAI_TIMEOUT_MS, 45000),
     // Cap reply length so relays like OpenRouter do not reserve credits for the model max output
     chatMaxTokens: parsePositiveInt(env.CHAT_MAX_TOKENS, 2000),
-    logLevel: (env.LOG_LEVEL || "info").trim()
+    logLevel: (env.LOG_LEVEL || "info").trim(),
+    // Text-to-speech for group translations (defaults work when these keys are absent from .env)
+    ttsEnabled: parseBoolFlag(env.TTS_ENABLED, true),
+    ttsModel: (env.TTS_MODEL || DEFAULT_TTS_MODEL).trim(),
+    ttsVoice: (env.TTS_VOICE || DEFAULT_TTS_VOICE).trim(),
+    // Optional per-language overrides, e.g. TTS_VOICE_MAP=zh=longanhuan_v3.1,en=eve
+    ttsVoiceMap: parseLanguageMap(env.TTS_VOICE_MAP),
+    ttsModelMap: parseLanguageMap(env.TTS_MODEL_MAP),
+    ttsMaxChars: parsePositiveInt(env.TTS_MAX_CHARS, 600),
+    ttsTimeoutMs: parsePositiveInt(env.TTS_TIMEOUT_MS, parsePositiveInt(env.OPENAI_TIMEOUT_MS, 45000))
   };
 }

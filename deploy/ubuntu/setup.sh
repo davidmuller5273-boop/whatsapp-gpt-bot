@@ -12,6 +12,17 @@ if [[ -z "$NODE_BIN" ]]; then
   exit 1
 fi
 
+# 翻译语音朗读需要 ffmpeg 把 TTS 音频转成 WhatsApp 语音条（OGG/Opus）；缺失时自动安装
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1 && [[ "$(id -u)" -eq 0 ]]; then
+    echo "正在安装 ffmpeg（用于生成语音朗读）..."
+    apt-get update -qq || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg >/dev/null || echo "⚠️ ffmpeg 安装失败，语音朗读将以普通音频发送"
+  else
+    echo "⚠️ 未找到 ffmpeg，语音朗读将以普通音频发送"
+  fi
+fi
+
 cd "$APP_DIR"
 
 if ! id "$APP_USER" >/dev/null 2>&1; then

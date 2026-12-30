@@ -4,6 +4,7 @@ import {
   computeTargetLanguages,
   resolveLanguageCode
 } from "./languages.js";
+import { TtsService } from "./tts.js";
 
 function estimateTokens(text) {
   if (!text) return 0;
@@ -50,6 +51,14 @@ export class GptClient {
       opts.baseURL = config.openaiBaseUrl;
     }
     this.client = new OpenAI(opts);
+    this.tts = new TtsService({ config, client: this.client, logger: config.logger || console });
+  }
+
+  /**
+   * Text-to-speech for a translated text. Returns WhatsApp-ready audio or throws (caller logs).
+   */
+  async synthesizeSpeech({ text, lang }) {
+    return await this.tts.synthesize({ text, lang });
   }
 
   _ensureKey() {

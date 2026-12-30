@@ -117,6 +117,12 @@ TRANSLATE_MODEL=gpt-5.4-mini
 DEFAULT_CHAT_MODEL=gpt-5.5
 ALLOWED_CHAT_MODELS=gpt-5.5,gpt-6.3-astra,gpt-6.2-sol,gpt-6.1-terra,gpt-6-luna,gpt-5.4-mini,gpt-4o-mini
 TRANSCRIBE_MODEL=whisper-1
+# 群翻译语音朗读（女声）。老的 .env 没有这些项也会使用下面的默认值
+TTS_ENABLED=1
+TTS_MODEL=x-ai/grok-voice-tts-1.0
+TTS_VOICE=eve
+# 可选：按语言指定音色，例如 TTS_VOICE_MAP=en=ara
+TTS_VOICE_MAP=
 DEFAULT_GROUP_LANGUAGES=tr,en,zh
 STRANGER_DAILY_LIMIT_COUNT=2
 STRANGER_DAILY_LIMIT_TOKENS=1000

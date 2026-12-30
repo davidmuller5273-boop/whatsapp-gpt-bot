@@ -45,6 +45,7 @@ const db = new BotDatabase(dbPath, {
   timezone: config.timezone
 });
 
+config.logger = logger;
 const ai = new GptClient(config);
 const menuState = new MenuStateStore();
 const sentMessageIds = new Set();
@@ -309,6 +310,20 @@ async function startBot() {
       const sent = await sock.sendMessage(jid, { text: formatTextMenu(menu) }, quoted ? { quoted } : {});
       trackSentMessage(sent);
       logger.info({ msgId: sent?.key?.id || "", chatType: chatTypeOf(jid), kind: "text_menu" }, "Reply sent");
+      return sent;
+    },
+    async sendAudio(jid, audio, quoted) {
+      const content = {
+        audio: audio.buffer,
+        mimetype: audio.mimetype || "audio/ogg; codecs=opus",
+        ptt: Boolean(audio.ptt)
+      };
+      const sent = await sock.sendMessage(jid, content, quoted ? { quoted } : {});
+      trackSentMessage(sent);
+      logger.info(
+        { msgId: sent?.key?.id || "", chatType: chatTypeOf(jid), kind: audio.ptt ? "voice_note" : "audio", lang: audio.lang || null },
+        "Reply sent"
+      );
       return sent;
     },
     async downloadMedia(envelope) {

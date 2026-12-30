@@ -73,6 +73,7 @@ export function buildMainMenu({ isGroup, isAdmin }) {
   if (isGroup && isAdmin) {
     items.push({ id: "menu:lang", label: "🌐 群翻译语言设置" });
     items.push({ id: "tr:toggle", label: "🔄 开关群自动翻译" });
+    items.push({ id: "voice:toggle", label: "🔊 开关翻译语音朗读" });
   }
   if (isAdmin) {
     items.push({ id: "menu:admin", label: "🛡️ 管理员面板" });
@@ -82,7 +83,7 @@ export function buildMainMenu({ isGroup, isAdmin }) {
   return {
     title: "📌 功能菜单",
     body: "点击下方按钮或直接回复对应数字编号：",
-    footer: "支持指令：/menu /model /lang /admin /status /clear",
+    footer: "支持指令：/menu /model /lang /tr /voice /admin /status /clear",
     items
   };
 }
@@ -148,6 +149,7 @@ export function buildAdminMenu({ isOwner, isGroup }) {
   if (isGroup) {
     items.push({ id: "menu:lang", label: "🌐 设置本群翻译语言" });
     items.push({ id: "tr:toggle", label: "🔄 开关本群自动翻译" });
+    items.push({ id: "voice:toggle", label: "🔊 开关本群翻译语音朗读" });
   }
   return {
     title: "🛡️ 管理员面板",

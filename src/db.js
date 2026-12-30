@@ -29,6 +29,15 @@ export class BotDatabase {
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec("PRAGMA foreign_keys = ON;");
     this._initSchema();
+    this._migrate();
+  }
+
+  _migrate() {
+    // Safe for existing databases: add voice_enabled (default on) if the column is missing.
+    const cols = this.db.prepare("PRAGMA table_info(group_settings)").all().map((c) => c.name);
+    if (!cols.includes("voice_enabled")) {
+      this.db.exec("ALTER TABLE group_settings ADD COLUMN voice_enabled INTEGER NOT NULL DEFAULT 1;");
+    }
   }
 
   _initSchema() {
@@ -55,6 +64,7 @@ export class BotDatabase {
         group_jid TEXT PRIMARY KEY,
         auto_translate INTEGER NOT NULL DEFAULT 1,
         languages TEXT NOT NULL,
+        voice_enabled INTEGER NOT NULL DEFAULT 1,
         updated_at TEXT NOT NULL
       );
 
@@ -218,12 +228,13 @@ export class BotDatabase {
 
   getGroupSettings(groupJid) {
     const row = this.db.prepare(
-      "SELECT auto_translate, languages FROM group_settings WHERE group_jid = ?"
+      "SELECT auto_translate, languages, voice_enabled FROM group_settings WHERE group_jid = ?"
     ).get(groupJid);
     if (!row) {
       return {
         groupJid,
         autoTranslate: true,
+        voiceEnabled: true,
         languages: [...this.defaultGroupLanguages]
       };
     }
@@ -236,6 +247,7 @@ export class BotDatabase {
     return {
       groupJid,
       autoTranslate: Boolean(row.auto_translate),
+      voiceEnabled: row.voice_enabled === null || row.voice_enabled === undefined ? true : Boolean(row.voice_enabled),
       languages: parsed
     };
   }
@@ -280,6 +292,19 @@ export class BotDatabase {
         auto_translate = excluded.auto_translate,
         updated_at = excluded.updated_at
     `).run(groupJid, enabled ? 1 : 0, JSON.stringify(current.languages), now);
+    return this.getGroupSettings(groupJid);
+  }
+
+  setGroupVoiceEnabled(groupJid, enabled) {
+    const current = this.getGroupSettings(groupJid);
+    const now = this._now();
+    this.db.prepare(`
+      INSERT INTO group_settings (group_jid, auto_translate, languages, voice_enabled, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(group_jid) DO UPDATE SET
+        voice_enabled = excluded.voice_enabled,
+        updated_at = excluded.updated_at
+    `).run(groupJid, current.autoTranslate ? 1 : 0, JSON.stringify(current.languages), enabled ? 1 : 0, now);
     return this.getGroupSettings(groupJid);
   }
 
